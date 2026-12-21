@@ -15,7 +15,12 @@ public sealed class CloudflareNuGetOpenApiHttpClient : ICloudflareNuGetOpenApiHt
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private readonly string _cacheKey = $"{nameof(CloudflareNuGetOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(CloudflareNuGetOpenApiHttpClient) + ":";
+    private readonly string _cacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
 
     public CloudflareNuGetOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
@@ -30,8 +35,8 @@ public sealed class CloudflareNuGetOpenApiHttpClient : ICloudflareNuGetOpenApiHt
         {
             var apiKey = state.config.GetStringStrict("Cloudflare:NuGet:ApiKey");
             string authHeaderName = state.config["Cloudflare:NuGet:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Cloudflare:NuGet:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? template = state.config["Cloudflare:NuGet:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
