@@ -15,7 +15,7 @@ public sealed class CloudflareNuGetOpenApiHttpClient : ICloudflareNuGetOpenApiHt
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private string? _cacheKey;
+    private readonly string _cacheKey = CreateCacheKey();
 
     public CloudflareNuGetOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -25,7 +25,7 @@ public sealed class CloudflareNuGetOpenApiHttpClient : ICloudflareNuGetOpenApiHt
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(Volatile.Read(ref _cacheKey) ?? InitializeCacheKey(), (config: _config, baseUrl: _config.GetStringStrict("Cloudflare:NuGet:BaseUrl")), static state =>
+        return _httpClientCache.Get(_cacheKey, (config: _config, baseUrl: _config.GetStringStrict("Cloudflare:NuGet:BaseUrl")), static state =>
         {
             var apiKey = state.config.GetStringStrict("Cloudflare:NuGet:ApiKey");
             string authHeaderName = state.config["Cloudflare:NuGet:AuthHeaderName"] ?? "Authorization";
@@ -53,22 +53,20 @@ public sealed class CloudflareNuGetOpenApiHttpClient : ICloudflareNuGetOpenApiHt
         return uri;
     }
 
-    private string InitializeCacheKey()
+    private static string CreateCacheKey()
     {
         Span<byte> bytes = stackalloc byte[16];
         Guid.NewGuid().TryWriteBytes(bytes);
-        string key = System.Buffers.Text.Base64Url.EncodeToString(bytes);
-        return Interlocked.CompareExchange(ref _cacheKey, key, null) ?? key;
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose()
     {
-        if (Volatile.Read(ref _cacheKey) is { } key)
-            _httpClientCache.RemoveSync(key);
+        _httpClientCache.RemoveSync(_cacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return Volatile.Read(ref _cacheKey) is { } key ? _httpClientCache.Remove(key) : default;
+        return _httpClientCache.Remove(_cacheKey);
     }
 }
